@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1512">
+  <meta name="description" content="地質調査用フィールドノート。GPS精度を確認しながら露頭・走向傾斜・写真を記録し、CSVとZIPで書き出す。">
+  <title>Field Notebook — 地質調査記録</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;600;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>⛏ Field Notebook</h1>
+    <span id="online-badge" class="badge">オンライン</span>
+  </header>
+
+  <main>
+    <!-- GPS -->
+    <section class="card gps" id="gps-card" aria-labelledby="gps-title">
+      <h2 id="gps-title" class="sr-only">現在地</h2>
+      <div class="gps-ring" id="gps-ring"><span id="gps-acc">--</span><small>± m</small></div>
+      <div class="gps-info">
+        <div class="mono" id="gps-coord">測位中…</div>
+        <div class="muted" id="gps-status">GPSを待っています</div>
+        <label class="inline">目標精度
+          <select id="target-acc">
+            <option value="5">5 m</option>
+            <option value="10" selected>10 m</option>
+            <option value="20">20 m</option>
+            <option value="50">50 m</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <!-- 記録フォーム -->
+    <section class="card" aria-labelledby="form-title">
+      <h2 id="form-title">露頭を記録</h2>
+      <form id="rec-form" autocomplete="off">
+        <div class="row">
+          <label>日付<input type="date" id="f-date" required></label>
+          <label>ルート
+            <select id="f-route">
+              <option value="Sa">Sa（犀川）</option>
+              <option value="As">As（浅野川）</option>
+              <option value="Ot">Ot（その他）</option>
+            </select>
+          </label>
+          <label>番号<input type="number" id="f-num" min="1" required></label>
+        </div>
+        <div class="outcrop-id mono" id="outcrop-preview">Sa-01</div>
+
+        <div class="row">
+          <label>走向<input id="f-strike" placeholder="N30E" inputmode="text"></label>
+          <label>傾斜<input id="f-dip" placeholder="15NW" inputmode="text"></label>
+        </div>
+
+        <div class="chips">
+          <label class="chip"><input type="checkbox" id="f-boundary"><span>層境界</span></label>
+          <label class="chip"><input type="checkbox" id="f-tuff"><span>凝灰岩</span></label>
+          <label class="chip"><input type="checkbox" id="f-fossil"><span>化石</span></label>
+        </div>
+
+        <label>岩相
+          <input id="f-litho" list="litho-list" placeholder="塊状泥岩 など">
+          <datalist id="litho-list">
+            <option>泥岩</option><option>塊状泥岩</option><option>シルト岩</option>
+            <option>細粒砂岩</option><option>中粒砂岩</option><option>粗粒砂岩</option>
+            <option>砂岩泥岩互層</option><option>礫岩</option><option>凝灰岩</option>
+            <option>軽石凝灰岩</option><option>火山礫凝灰岩</option><option>凝灰角礫岩</option>
+            <option>安山岩</option><option>流紋岩</option><option>珪藻質泥岩</option>
+          </datalist>
+        </label>
+        <label>層名
+          <select id="f-formation">
+            <option value="">（未定）</option>
+            <option>大桑層</option><option>小寺山層</option><option>犀川層</option>
+            <option>山科層</option><option>下荒屋層</option><option>浅川層</option>
+            <option>七曲層</option>
+          </select>
+        </label>
+        <label>メモ<textarea id="f-memo" rows="2" placeholder="境界の性質（整合/不整合/断層）、層厚、色など"></textarea></label>
+
+        <div class="photo-zone">
+          <label class="btn ghost" for="f-photo" id="photo-btn">📷 写真を撮る</label>
+          <input type="file" id="f-photo" accept="image/*" capture="environment" multiple hidden>
+          <div class="thumbs" id="thumbs"></div>
+        </div>
+
+        <div class="type-preview" id="type-preview"></div>
+        <button type="submit" class="btn primary" id="save-btn">記録する</button>
+      </form>
+    </section>
+
+    <!-- 地図 -->
+    <section class="card" aria-labelledby="map-title">
+      <h2 id="map-title">地図</h2>
+      <div id="map"><p class="muted center">オフラインでは地図を表示できません</p></div>
+    </section>
+
+    <!-- 一覧 -->
+    <section class="card" aria-labelledby="list-title">
+      <div class="list-head">
+        <h2 id="list-title">記録一覧 <span id="count" class="muted"></span></h2>
+        <div class="legend">
+          <span class="dot boundary"></span>境界
+          <span class="dot attitude"></span>走向傾斜
+          <span class="dot litho"></span>岩相
+        </div>
+      </div>
+      <ul id="rec-list" class="rec-list"></ul>
+    </section>
+
+    <!-- 書き出し -->
+    <section class="card" aria-labelledby="exp-title">
+      <h2 id="exp-title">書き出し</h2>
+      <p class="muted">CSVと写真をZIPにまとめて保存します。調査の日ごとに書き出してPCに保存してください。</p>
+      <div class="row">
+        <button class="btn primary" id="export-zip">📦 ZIPで書き出す</button>
+        <button class="btn ghost" id="export-csv">CSVだけ</button>
+      </div>
+      <button class="btn danger" id="clear-all">全データを削除</button>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
